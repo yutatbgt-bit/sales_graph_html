@@ -1173,17 +1173,29 @@
       }
     }
 
-    setTextSafely('kpi-total-sales', '-');
+    const salesVal = document.getElementById('kpi-total-sales');
+    if (salesVal) {
+      salesVal.className = 'kpi-value';
+      salesVal.textContent = '-';
+    }
     setTextSafely('kpi-total-sales-sub', '期間内の総売上実績');
     const salesSub = document.getElementById('kpi-total-sales-sub');
     if (salesSub) salesSub.className = 'kpi-subtext';
 
-    setTextSafely('kpi-total-customers', '-');
+    const custVal = document.getElementById('kpi-total-customers');
+    if (custVal) {
+      custVal.className = 'kpi-value';
+      custVal.textContent = '-';
+    }
     setTextSafely('kpi-total-customers-sub', '期間内の合計客数');
     const custSub = document.getElementById('kpi-total-customers-sub');
     if (custSub) custSub.className = 'kpi-subtext';
 
-    setTextSafely('kpi-avg-price', '-');
+    const priceVal = document.getElementById('kpi-avg-price');
+    if (priceVal) {
+      priceVal.className = 'kpi-value';
+      priceVal.textContent = '-';
+    }
     setTextSafely('kpi-avg-price-sub', '総売上 ÷ 総来客数');
     const priceSub = document.getElementById('kpi-avg-price-sub');
     if (priceSub) priceSub.className = 'kpi-subtext';
@@ -2479,13 +2491,10 @@
     const mainSum = curSummary || baseSummary;
     if (!mainSum) return;
 
-    setTextSafely('kpi-total-sales', '¥' + mainSum.totalSales.toLocaleString());
-    setTextSafely('kpi-total-customers', mainSum.totalCustomers.toLocaleString() + ' 人');
-    setTextSafely('kpi-avg-price', '¥' + mainSum.avgPrice.toLocaleString());
     setTextSafely('kpi-avg-daily-sales', '¥' + mainSum.avgDailySales.toLocaleString());
     setTextSafely('kpi-active-days', mainSum.validDays + ' 日 / ' + mainSum.totalDays + ' 日');
 
-    // 対比情報（前年同日数・同曜日対比バッジ）の挿入
+    // 対比情報（前年比を大きく上部表示し、金額・客数・客単価を下部表示）
     if (curSummary && baseSummary) {
       let pairCurSales = 0;
       let pairBaseSales = 0;
@@ -2531,9 +2540,9 @@
 
       const modeText = (mode === 'weekday' ? '同曜日・同日数' : '同日・同日数') + ' (' + curSummary.validDays + '日分)';
 
-      renderKpiSubBadge('kpi-total-sales-sub', useSalesCur, useSalesBase, '¥', true, modeText);
-      renderKpiSubBadge('kpi-total-customers-sub', useCountCur, useCountBase, '人', false, modeText);
-      renderKpiSubBadge('kpi-avg-price-sub', usePriceCur, usePriceBase, '¥', true, modeText);
+      renderKpiComparisonCard('kpi-total-sales', 'kpi-total-sales-sub', mainSum.totalSales, useSalesCur, useSalesBase, '¥', true, modeText);
+      renderKpiComparisonCard('kpi-total-customers', 'kpi-total-customers-sub', mainSum.totalCustomers, useCountCur, useCountBase, '人', false, modeText);
+      renderKpiComparisonCard('kpi-avg-price', 'kpi-avg-price-sub', mainSum.avgPrice, usePriceCur, usePriceBase, '¥', true, modeText);
 
       // 4つ目のカード (営業日数 / 日平均売上) にも昨年対比を反映
       const baseDailyAvg = (curSummary.validDays > 0 && useSalesBase > 0) ? Math.round(useSalesBase / curSummary.validDays) : 0;
@@ -2544,11 +2553,24 @@
         setTextSafely('kpi-active-days', mainSum.validDays + ' 日 / ' + mainSum.totalDays + ' 日');
       }
     } else {
+      resetKpiValueElement('kpi-total-sales', '¥' + mainSum.totalSales.toLocaleString());
+      resetKpiValueElement('kpi-total-customers', mainSum.totalCustomers.toLocaleString() + ' 人');
+      resetKpiValueElement('kpi-avg-price', '¥' + mainSum.avgPrice.toLocaleString());
       setTextSafely('kpi-total-sales-sub', '期間内の総売上実績');
       setTextSafely('kpi-total-customers-sub', '期間内の合計客数');
       setTextSafely('kpi-avg-price-sub', '総売上 ÷ 総来客数');
       setTextSafely('kpi-active-days', mainSum.validDays + ' 日 / ' + mainSum.totalDays + ' 日');
     }
+  }
+
+  /**
+   * 単体データ表示用にKPIメイン値要素をデフォルトスタイルへ戻して値を設定
+   */
+  function resetKpiValueElement(elementId, text) {
+    const el = document.getElementById(elementId);
+    if (!el) return;
+    el.className = 'kpi-value';
+    el.textContent = text;
   }
 
   /**
@@ -2585,47 +2607,99 @@
   }
 
   /**
-   * KPIカード下部の対比バッジ描画 (安全なDOM APIのみを使用)
-   * 対比対象となった昨年側の実績値（同日/同曜日の同日数合計）を明示
+   * KPIカードの対比表示描画 (安全なDOM APIのみを使用)
+   * 上部（大）に前年比、下部（小）に今期実績値（金額・客数・客単価）と差分・昨年実績を表示する
    */
-  function renderKpiSubBadge(elementId, curVal, baseVal, unit, isCurrency, contextNote) {
-    const parentEl = document.getElementById(elementId);
-    if (!parentEl) return;
+  function renderKpiComparisonCard(valueElementId, subElementId, displayCurVal, curVal, baseVal, unit, isCurrency, contextNote) {
+    const valueEl = document.getElementById(valueElementId);
+    const subEl = document.getElementById(subElementId);
+    if (!valueEl || !subEl) return;
 
-    while (parentEl.firstChild) {
-      parentEl.removeChild(parentEl.firstChild);
+    while (valueEl.firstChild) {
+      valueEl.removeChild(valueEl.firstChild);
+    }
+    while (subEl.firstChild) {
+      subEl.removeChild(subEl.firstChild);
     }
 
-    if (!baseVal || baseVal === 0) {
-      const span = document.createElement('span');
-      span.className = 'kpi-subtext';
-      span.textContent = '前年実績なし';
-      parentEl.appendChild(span);
+    const safeDisplayCur = (typeof displayCurVal === 'number' && Number.isFinite(displayCurVal)) ? displayCurVal : 0;
+    const actualFormatted = (isCurrency ? '¥' : '') + Math.round(safeDisplayCur).toLocaleString() + (isCurrency ? '' : ' ' + unit);
+
+    if (typeof baseVal !== 'number' || !Number.isFinite(baseVal) || baseVal <= 0 ||
+        typeof curVal !== 'number' || !Number.isFinite(curVal)) {
+      valueEl.className = 'kpi-value kpi-ratio-neutral';
+      const prefix = document.createElement('span');
+      prefix.className = 'kpi-ratio-prefix';
+      prefix.textContent = '前年比';
+      const noBaseText = document.createElement('span');
+      noBaseText.textContent = '-';
+      valueEl.appendChild(prefix);
+      valueEl.appendChild(noBaseText);
+
+      const actualRow = document.createElement('div');
+      actualRow.className = 'kpi-actual-row';
+      const actualMain = document.createElement('span');
+      actualMain.className = 'kpi-actual-main';
+      actualMain.textContent = actualFormatted;
+      actualRow.appendChild(actualMain);
+      subEl.appendChild(actualRow);
+
+      const metaRow = document.createElement('div');
+      metaRow.className = 'kpi-actual-meta';
+      metaRow.textContent = '前年実績なし';
+      subEl.appendChild(metaRow);
       return;
     }
 
     const diff = curVal - baseVal;
-    const ratio = ((curVal / baseVal) * 100).toFixed(1);
+    const ratioNum = (curVal / baseVal) * 100;
+    const ratio = Number.isFinite(ratioNum) ? ratioNum.toFixed(1) : '-';
 
-    const badge = document.createElement('span');
-    badge.className = 'kpi-badge';
+    let ratioToneClass = 'kpi-ratio-neutral';
+    let badgeToneClass = 'badge-neutral';
+    if (diff > 0) {
+      ratioToneClass = 'kpi-ratio-up';
+      badgeToneClass = 'badge-up';
+    } else if (diff < 0) {
+      ratioToneClass = 'kpi-ratio-down';
+      badgeToneClass = 'badge-down';
+    }
 
-    const diffFormatted = (isCurrency ? '¥' : '') + Math.abs(diff).toLocaleString() + (isCurrency ? '' : ' ' + unit);
-    const baseFormatted = (isCurrency ? '¥' : '') + baseVal.toLocaleString() + (isCurrency ? '' : ' ' + unit);
+    // 上部（大）: 前年比
+    valueEl.className = 'kpi-value ' + ratioToneClass;
+    const prefixSpan = document.createElement('span');
+    prefixSpan.className = 'kpi-ratio-prefix';
+    prefixSpan.textContent = '前年比';
+    const ratioSpan = document.createElement('span');
+    ratioSpan.textContent = ratio + '%';
+    valueEl.appendChild(prefixSpan);
+    valueEl.appendChild(ratioSpan);
+
+    // 下部（小）: 金額・客数・客単価 + 差分バッジ + 昨年実績
+    const diffFormatted = (isCurrency ? '¥' : '') + Math.abs(Math.round(diff)).toLocaleString() + (isCurrency ? '' : ' ' + unit);
+    const baseFormatted = (isCurrency ? '¥' : '') + Math.round(baseVal).toLocaleString() + (isCurrency ? '' : ' ' + unit);
     const sign = diff >= 0 ? '+' : '▲';
     const noteText = contextNote ? ' [' + contextNote + ']' : '';
 
-    if (diff > 0) {
-      badge.classList.add('badge-up');
-    } else if (diff < 0) {
-      badge.classList.add('badge-down');
-    } else {
-      badge.classList.add('badge-neutral');
-    }
+    const actualRow = document.createElement('div');
+    actualRow.className = 'kpi-actual-row';
 
-    badge.textContent = '前年比 ' + ratio + '% (' + sign + diffFormatted + ' / 昨年: ' + baseFormatted + ')' + noteText;
+    const actualMain = document.createElement('span');
+    actualMain.className = 'kpi-actual-main';
+    actualMain.textContent = actualFormatted;
+    actualRow.appendChild(actualMain);
 
-    parentEl.appendChild(badge);
+    const diffBadge = document.createElement('span');
+    diffBadge.className = 'kpi-badge kpi-diff-badge ' + badgeToneClass;
+    diffBadge.textContent = sign + diffFormatted;
+    actualRow.appendChild(diffBadge);
+
+    subEl.appendChild(actualRow);
+
+    const metaRow = document.createElement('div');
+    metaRow.className = 'kpi-actual-meta';
+    metaRow.textContent = '昨年: ' + baseFormatted + noteText;
+    subEl.appendChild(metaRow);
   }
 
   /**
