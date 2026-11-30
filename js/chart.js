@@ -5,7 +5,7 @@
  * - XSS耐性、危険関数の不使用
  * - テーマ（ダーク/ライト）に応じた視認性・コントラストの自動最適化
  */
-(function(global) {
+(function (global) {
   'use strict';
 
   let currentChartInstance = null;
@@ -28,7 +28,7 @@
       return;
     }
 
-    global.Chart.Interaction.modes.bottomIndex = function(chart, e, options, useFinalPosition) {
+    global.Chart.Interaction.modes.bottomIndex = function (chart, e, options, useFinalPosition) {
       if (!chart || !chart.scales) {
         return [];
       }
@@ -149,8 +149,8 @@
 
     let maxDay = 31;
     const daySet = new Set();
-    if (hasCurrent) currentData.forEach(function(d) { daySet.add(d.Day); });
-    if (hasBase) baseData.forEach(function(d) { daySet.add(d.Day); });
+    if (hasCurrent) currentData.forEach(function (d) { daySet.add(d.Day); });
+    if (hasBase) baseData.forEach(function (d) { daySet.add(d.Day); });
     if (daySet.size > 0) {
       maxDay = Math.max.apply(null, Array.from(daySet));
     }
@@ -158,18 +158,18 @@
 
     const currentMap = {};
     if (hasCurrent) {
-      currentData.forEach(function(item) { currentMap[item.Day] = item; });
+      currentData.forEach(function (item) { currentMap[item.Day] = item; });
     }
 
     const baseMap = {};
     if (hasBase) {
-      baseData.forEach(function(item) { baseMap[item.Day] = item; });
+      baseData.forEach(function (item) { baseMap[item.Day] = item; });
     }
 
     // 今期データの実績（売上>0 または 客数>0）が存在する最大営業日を特定
     let maxCurActiveDay = 0;
     if (hasCurrent) {
-      currentData.forEach(function(item) {
+      currentData.forEach(function (item) {
         if ((item['売上'] || 0) > 0 || (item['客数'] || 0) > 0) {
           if (item.Day > maxCurActiveDay) {
             maxCurActiveDay = item.Day;
@@ -202,8 +202,8 @@
 
     // 曜日対比の可否チェック (双方がdayOfWeekを持つか、または算出可能か)
     const canWeekday = mode === 'weekday' && hasCurrent && hasBase &&
-      (curStartDow !== null || currentData.some(function(d) { return d.dayOfWeek !== null && d.dayOfWeek !== undefined; })) &&
-      baseData.some(function(d) { return d.dayOfWeek !== null && d.dayOfWeek !== undefined; });
+      (curStartDow !== null || currentData.some(function (d) { return d.dayOfWeek !== null && d.dayOfWeek !== undefined; })) &&
+      baseData.some(function (d) { return d.dayOfWeek !== null && d.dayOfWeek !== undefined; });
 
     const weekdayBaseMap = {};
     if (canWeekday) {
@@ -222,7 +222,7 @@
       }
 
       let baseMaxDay = 0;
-      baseData.forEach(function(d) {
+      baseData.forEach(function (d) {
         if (d.Day > baseMaxDay) baseMaxDay = d.Day;
       });
 
@@ -240,13 +240,13 @@
       } else {
         // フォールバック: 第N同曜日マッチング
         const baseByDow = { 0: [], 1: [], 2: [], 3: [], 4: [], 5: [], 6: [] };
-        baseData.forEach(function(item) {
+        baseData.forEach(function (item) {
           if (item.dayOfWeek !== null && item.dayOfWeek !== undefined) {
             baseByDow[item.dayOfWeek].push(item);
           }
         });
         for (let w = 0; w <= 6; w++) {
-          baseByDow[w].sort(function(a, b) { return a.Day - b.Day; });
+          baseByDow[w].sort(function (a, b) { return a.Day - b.Day; });
         }
         const curDowCount = { 0: 0, 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0 };
         for (let d = 1; d <= maxDay; d++) {
@@ -355,7 +355,7 @@
 
     // 対比ペアの生成
     const pairs = buildComparisonPairs(currentData, baseData, mode);
-    const labels = pairs.map(function(p) {
+    const labels = pairs.map(function (p) {
       if (mode === 'weekday' && p.baseItem) {
         return [p.curLabel, '[昨:' + p.baseLabel + ']'];
       }
@@ -388,7 +388,7 @@
     // 1. 売上バー (棒グラフ)
     // 昨年売上
     if (hasBase) {
-      const baseSales = pairs.map(function(p) {
+      const baseSales = pairs.map(function (p) {
         return p.baseItem ? Math.round(p.baseItem['売上'] / 1000) : (hasCurrent ? 0 : null);
       });
       const baseLabelName = mode === 'weekday' ? '昨年同曜日 売上 (千円)' : '昨年 売上 (千円)';
@@ -413,7 +413,7 @@
 
     // 今期売上
     if (hasCurrent) {
-      const curSales = pairs.map(function(p) {
+      const curSales = pairs.map(function (p) {
         return p.curItem ? Math.round(p.curItem['売上'] / 1000) : 0;
       });
       datasets.push({
@@ -438,7 +438,7 @@
     // 2. 客数ライン (折れ線グラフ)
     // 昨年客数 (点線)
     if (hasBase) {
-      const baseCounts = pairs.map(function(p) {
+      const baseCounts = pairs.map(function (p) {
         return p.baseItem ? p.baseItem['客数'] : null;
       });
       const baseLabelName = mode === 'weekday' ? '昨年同曜日 客数 (人)' : '昨年 客数 (人)';
@@ -467,7 +467,7 @@
 
     // 今期客数 (実線)
     if (hasCurrent) {
-      const curCounts = pairs.map(function(p) {
+      const curCounts = pairs.map(function (p) {
         return p.curItem ? p.curItem['客数'] : null;
       });
       datasets.push({
@@ -495,7 +495,7 @@
     // 3. 客単価ライン (折れ線グラフ)
     // 昨年客単価 (点線)
     if (hasBase) {
-      const basePrices = pairs.map(function(p) {
+      const basePrices = pairs.map(function (p) {
         return p.baseItem ? p.baseItem['客単価'] : null;
       });
       const baseLabelName = mode === 'weekday' ? '昨年同曜日 客単価 (円)' : '昨年 客単価 (円)';
@@ -525,7 +525,7 @@
 
     // 今期客単価 (実線)
     if (hasCurrent) {
-      const curPrices = pairs.map(function(p) {
+      const curPrices = pairs.map(function (p) {
         return p.curItem ? p.curItem['客単価'] : null;
       });
       datasets.push({
@@ -583,7 +583,7 @@
             titleFont: { size: 13, weight: 'bold', family: "'Outfit', 'Inter', sans-serif" },
             bodyFont: { size: 12, family: "'Outfit', 'Inter', sans-serif" },
             callbacks: {
-              label: function(context) {
+              label: function (context) {
                 const label = context.dataset.label || '';
                 const value = context.parsed.y;
                 if (value === null || value === undefined || isNaN(value)) {
@@ -599,7 +599,7 @@
                 }
                 return label + ': ' + value;
               },
-              afterBody: function(tooltipItems) {
+              afterBody: function (tooltipItems) {
                 if (!hasCurrent || !hasBase || tooltipItems.length === 0) return [];
                 const idx = tooltipItems[0].dataIndex;
                 const pair = pairs[idx];
@@ -608,14 +608,21 @@
                 const curSales = pair.curItem['売上'] || 0;
                 const baseSales = pair.baseItem['売上'] || 0;
                 const diffSales = curSales - baseSales;
-                const ratioSales = baseSales > 0 ? ((curSales / baseSales) * 100).toFixed(1) : '-';
+                let ratioSalesText = '-';
+                if (baseSales > 0) {
+                  const ratioVal = (curSales / baseSales) * 100;
+                  let rounded = Number(ratioVal.toFixed(1));
+                  if (ratioVal < 100 && rounded >= 100) rounded = 99.9;
+                  else if (ratioVal > 100 && rounded <= 100) rounded = 100.1;
+                  ratioSalesText = rounded.toFixed(1) + '%';
+                }
 
                 const lines = ['----------------------------'];
                 const sign = diffSales >= 0 ? '+' : '';
                 if (mode === 'weekday') {
                   lines.push('対比: 今期 ' + pair.curLabel + ' ⇔ 昨年 ' + pair.baseLabel);
                 }
-                lines.push('前年比: ' + ratioSales + '% (差: ' + sign + Math.round(diffSales / 1000).toLocaleString() + ' 千円)');
+                lines.push('前年比: ' + ratioSalesText + ' (差: ' + sign + Math.round(diffSales / 1000).toLocaleString() + ' 千円)');
                 return lines;
               }
             }
@@ -652,7 +659,7 @@
             ticks: {
               color: colorSalesCur,
               font: { family: "'Outfit', sans-serif" },
-              callback: function(val) {
+              callback: function (val) {
                 return Number(val).toLocaleString();
               }
             },
@@ -676,7 +683,7 @@
             ticks: {
               color: colorCountCur,
               font: { family: "'Outfit', sans-serif" },
-              callback: function(val) {
+              callback: function (val) {
                 return Number(val).toLocaleString();
               }
             },
@@ -699,7 +706,7 @@
             ticks: {
               color: colorPriceCur,
               font: { family: "'Outfit', sans-serif" },
-              callback: function(val) {
+              callback: function (val) {
                 return Number(val).toLocaleString();
               }
             },
@@ -733,13 +740,13 @@
     exportCanvas.width = originalCanvas.width;
     exportCanvas.height = originalCanvas.height;
     const ctx = exportCanvas.getContext('2d');
-    
+
     // テーマに沿った背景色で塗りつぶし (ダーク: #070d19, ライト: #ffffff)
     ctx.fillStyle = isLight ? '#ffffff' : '#070d19';
     ctx.fillRect(0, 0, exportCanvas.width, exportCanvas.height);
     ctx.drawImage(originalCanvas, 0, 0);
 
-    exportCanvas.toBlob(function(blob) {
+    exportCanvas.toBlob(function (blob) {
       if (!blob) return;
       const url = URL.createObjectURL(blob);
       const downloadLink = document.createElement('a');
@@ -767,20 +774,20 @@
     }
     datasetVisibility[datasetKey] = !datasetVisibility[datasetKey];
     if (currentChartInstance) {
-      currentChartInstance.data.datasets.forEach(function(ds) {
+      currentChartInstance.data.datasets.forEach(function (ds) {
         if (ds.datasetKey === datasetKey) {
           ds.hidden = !datasetVisibility[datasetKey];
         }
       });
 
       // 各Y軸の可視性連動（対応するデータセットがすべて非表示なら軸も非表示）
-      const hasVisibleSales = currentChartInstance.data.datasets.some(function(d) {
+      const hasVisibleSales = currentChartInstance.data.datasets.some(function (d) {
         return d.metricType === 'sales' && !d.hidden;
       });
-      const hasVisibleCustomers = currentChartInstance.data.datasets.some(function(d) {
+      const hasVisibleCustomers = currentChartInstance.data.datasets.some(function (d) {
         return d.metricType === 'customers' && !d.hidden;
       });
-      const hasVisiblePrice = currentChartInstance.data.datasets.some(function(d) {
+      const hasVisiblePrice = currentChartInstance.data.datasets.some(function (d) {
         return d.metricType === 'price' && !d.hidden;
       });
 
@@ -808,7 +815,7 @@
    */
   function getDatasetsInfo() {
     if (!currentChartInstance || !currentChartInstance.data.datasets) return [];
-    return currentChartInstance.data.datasets.map(function(ds) {
+    return currentChartInstance.data.datasets.map(function (ds) {
       return {
         key: ds.datasetKey,
         label: ds.label,
@@ -854,7 +861,7 @@
     const isLight = document.documentElement.getAttribute('data-theme') === 'light';
 
     const pairs = buildComparisonPairs(currentData, baseData, mode);
-    const labels = pairs.map(function(p) {
+    const labels = pairs.map(function (p) {
       return p.day + '日';
     });
 
@@ -877,7 +884,7 @@
 
     // 1. 売上バー (千円)
     if (hasBase) {
-      const baseSales = pairs.map(function(p) {
+      const baseSales = pairs.map(function (p) {
         return p.baseItem ? Math.round(p.baseItem['売上'] / 1000) : (hasCurrent ? 0 : null);
       });
       datasets.push({
@@ -896,7 +903,7 @@
     }
 
     if (hasCurrent) {
-      const curSales = pairs.map(function(p) {
+      const curSales = pairs.map(function (p) {
         return p.curItem ? Math.round(p.curItem['売上'] / 1000) : 0;
       });
       datasets.push({
@@ -916,7 +923,7 @@
 
     // 2. 客数 (人)
     if (hasBase) {
-      const baseCounts = pairs.map(function(p) {
+      const baseCounts = pairs.map(function (p) {
         return p.baseItem ? p.baseItem['客数'] : null;
       });
       datasets.push({
@@ -940,7 +947,7 @@
     }
 
     if (hasCurrent) {
-      const curCounts = pairs.map(function(p) {
+      const curCounts = pairs.map(function (p) {
         return p.curItem ? p.curItem['客数'] : null;
       });
       datasets.push({
@@ -964,7 +971,7 @@
 
     // 3. 客単価 (円)
     if (hasBase) {
-      const basePrices = pairs.map(function(p) {
+      const basePrices = pairs.map(function (p) {
         return p.baseItem ? p.baseItem['客単価'] : null;
       });
       datasets.push({
@@ -989,7 +996,7 @@
     }
 
     if (hasCurrent) {
-      const curPrices = pairs.map(function(p) {
+      const curPrices = pairs.map(function (p) {
         return p.curItem ? p.curItem['客単価'] : null;
       });
       datasets.push({
@@ -1026,7 +1033,7 @@
           mode: 'index',
           intersect: false
         },
-        onClick: function() {
+        onClick: function () {
           if (typeof onClickCallback === 'function') {
             onClickCallback();
           }
@@ -1045,7 +1052,7 @@
             boxPadding: 4,
             usePointStyle: true,
             callbacks: {
-              title: function(items) {
+              title: function (items) {
                 if (!items || items.length === 0) return '';
                 const idx = items[0].dataIndex;
                 const p = pairs[idx];
@@ -1055,7 +1062,7 @@
                 }
                 return p.curLabel;
               },
-              label: function(context) {
+              label: function (context) {
                 const label = context.dataset.label || '';
                 const val = context.parsed.y;
                 if (val === null || val === undefined) return null;
@@ -1084,7 +1091,7 @@
             ticks: {
               color: colorSalesCur,
               font: { size: 9 },
-              callback: function(v) { return Number(v).toLocaleString(); }
+              callback: function (v) { return Number(v).toLocaleString(); }
             },
             title: {
               display: true,
@@ -1101,7 +1108,7 @@
             ticks: {
               color: colorCountCur,
               font: { size: 9 },
-              callback: function(v) { return Number(v).toLocaleString(); }
+              callback: function (v) { return Number(v).toLocaleString(); }
             },
             title: {
               display: true,
@@ -1118,7 +1125,7 @@
             ticks: {
               color: colorPriceCur,
               font: { size: 9 },
-              callback: function(v) { return Number(v).toLocaleString(); }
+              callback: function (v) { return Number(v).toLocaleString(); }
             },
             title: {
               display: true,

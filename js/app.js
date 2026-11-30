@@ -1965,7 +1965,7 @@
             const diff = curVal - baseVal;
             const tone = diff > 0 ? 'badge-up' : (diff < 0 ? 'badge-down' : 'badge-neutral');
             badge.className = 'kanban-stat-badge ' + tone;
-            badge.textContent = label + ' ' + ratioVal.toFixed(1) + '%';
+            badge.textContent = label + ' ' + formatRatioText(ratioVal);
 
             const curStr = isYen
               ? ('¥' + Math.round(curVal).toLocaleString())
@@ -2547,8 +2547,8 @@
       // 4つ目のカード (営業日数 / 日平均売上) にも昨年対比を反映
       const baseDailyAvg = (curSummary.validDays > 0 && useSalesBase > 0) ? Math.round(useSalesBase / curSummary.validDays) : 0;
       if (baseDailyAvg > 0) {
-        const dailyRatio = ((mainSum.avgDailySales / baseDailyAvg) * 100).toFixed(1);
-        setTextSafely('kpi-active-days', curSummary.validDays + ' 日分 (昨年日平均: ¥' + baseDailyAvg.toLocaleString() + ' / ' + dailyRatio + '%)');
+        const dailyRatioText = formatRatioText((mainSum.avgDailySales / baseDailyAvg) * 100);
+        setTextSafely('kpi-active-days', curSummary.validDays + ' 日分 (昨年日平均: ¥' + baseDailyAvg.toLocaleString() + ' / ' + dailyRatioText + ')');
       } else {
         setTextSafely('kpi-active-days', mainSum.validDays + ' 日 / ' + mainSum.totalDays + ' 日');
       }
@@ -2606,6 +2606,18 @@
     };
   }
 
+  function formatRatioText(ratioValue) {
+    if (typeof ratioValue !== 'number' || !Number.isFinite(ratioValue)) return '-';
+    let rounded = Number(ratioValue.toFixed(1));
+    // 100%未満（前年割れ）が四捨五入で 100.0% と表示される不整合を防ぐ
+    if (ratioValue < 100 && rounded >= 100) {
+      rounded = 99.9;
+    } else if (ratioValue > 100 && rounded <= 100) {
+      rounded = 100.1;
+    }
+    return rounded.toFixed(1) + '%';
+  }
+
   /**
    * KPIカードの対比表示描画 (安全なDOM APIのみを使用)
    * 上部（大）に前年比、下部（小）に今期実績値（金額・客数・客単価）と差分・昨年実績を表示する
@@ -2626,7 +2638,7 @@
     const actualFormatted = (isCurrency ? '¥' : '') + Math.round(safeDisplayCur).toLocaleString() + (isCurrency ? '' : ' ' + unit);
 
     if (typeof baseVal !== 'number' || !Number.isFinite(baseVal) || baseVal <= 0 ||
-        typeof curVal !== 'number' || !Number.isFinite(curVal)) {
+      typeof curVal !== 'number' || !Number.isFinite(curVal)) {
       valueEl.className = 'kpi-value kpi-ratio-neutral';
       const prefix = document.createElement('span');
       prefix.className = 'kpi-ratio-prefix';
@@ -2653,7 +2665,7 @@
 
     const diff = curVal - baseVal;
     const ratioNum = (curVal / baseVal) * 100;
-    const ratio = Number.isFinite(ratioNum) ? ratioNum.toFixed(1) : '-';
+    const ratioText = formatRatioText(ratioNum);
 
     let ratioToneClass = 'kpi-ratio-neutral';
     let badgeToneClass = 'badge-neutral';
@@ -2671,7 +2683,7 @@
     prefixSpan.className = 'kpi-ratio-prefix';
     prefixSpan.textContent = '前年比';
     const ratioSpan = document.createElement('span');
-    ratioSpan.textContent = ratio + '%';
+    ratioSpan.textContent = ratioText;
     valueEl.appendChild(prefixSpan);
     valueEl.appendChild(ratioSpan);
 
@@ -2764,8 +2776,7 @@
 
     const tdTotalSalesRatio = document.createElement('td');
     if (sumCurSales > 0 && sumBaseSales > 0) {
-      const ratio = ((sumCurSales / sumBaseSales) * 100).toFixed(1);
-      tdTotalSalesRatio.textContent = ratio + '%';
+      tdTotalSalesRatio.textContent = formatRatioText((sumCurSales / sumBaseSales) * 100);
       tdTotalSalesRatio.className = 'text-right font-bold ' + (sumCurSales >= sumBaseSales ? 'text-diff-up' : 'text-diff-down');
     } else {
       tdTotalSalesRatio.textContent = '-';
@@ -2800,8 +2811,7 @@
 
     const tdTotalCountRatio = document.createElement('td');
     if (sumCurCount > 0 && sumBaseCount > 0) {
-      const ratio = ((sumCurCount / sumBaseCount) * 100).toFixed(1);
-      tdTotalCountRatio.textContent = ratio + '%';
+      tdTotalCountRatio.textContent = formatRatioText((sumCurCount / sumBaseCount) * 100);
       tdTotalCountRatio.className = 'text-right font-bold ' + (sumCurCount >= sumBaseCount ? 'text-diff-up' : 'text-diff-down');
     } else {
       tdTotalCountRatio.textContent = '-';
@@ -2836,8 +2846,7 @@
 
     const tdTotalPriceRatio = document.createElement('td');
     if (sumCurPrice > 0 && sumBasePrice > 0) {
-      const ratio = ((sumCurPrice / sumBasePrice) * 100).toFixed(1);
-      tdTotalPriceRatio.textContent = ratio + '%';
+      tdTotalPriceRatio.textContent = formatRatioText((sumCurPrice / sumBasePrice) * 100);
       tdTotalPriceRatio.className = 'text-right font-bold ' + (sumCurPrice >= sumBasePrice ? 'text-diff-up' : 'text-diff-down');
     } else {
       tdTotalPriceRatio.textContent = '-';
@@ -2922,8 +2931,7 @@
       // 売上前年比
       const tdRatio = document.createElement('td');
       if (curSales > 0 && baseSales > 0) {
-        const ratioVal = ((curSales / baseSales) * 100).toFixed(1);
-        tdRatio.textContent = ratioVal + '%';
+        tdRatio.textContent = formatRatioText((curSales / baseSales) * 100);
         tdRatio.className = 'text-right ' + (curSales >= baseSales ? 'text-diff-up' : 'text-diff-down');
       } else {
         tdRatio.textContent = '-';
@@ -2963,8 +2971,7 @@
       // 客数前年比
       const tdCountRatio = document.createElement('td');
       if (curCount > 0 && baseCount > 0) {
-        const countRatioVal = ((curCount / baseCount) * 100).toFixed(1);
-        tdCountRatio.textContent = countRatioVal + '%';
+        tdCountRatio.textContent = formatRatioText((curCount / baseCount) * 100);
         tdCountRatio.className = 'text-right ' + (curCount >= baseCount ? 'text-diff-up' : 'text-diff-down');
       } else {
         tdCountRatio.textContent = '-';
@@ -3004,8 +3011,7 @@
       // 客単価前年比
       const tdPriceRatio = document.createElement('td');
       if (curPrice > 0 && basePrice > 0) {
-        const priceRatioVal = ((curPrice / basePrice) * 100).toFixed(1);
-        tdPriceRatio.textContent = priceRatioVal + '%';
+        tdPriceRatio.textContent = formatRatioText((curPrice / basePrice) * 100);
         tdPriceRatio.className = 'text-right ' + (curPrice >= basePrice ? 'text-diff-up' : 'text-diff-down');
       } else {
         tdPriceRatio.textContent = '-';
@@ -3202,11 +3208,12 @@
     const tdTotalSalesRatio = document.createElement('td');
     if (totalSalesRatioCount > 0) {
       const avgSalesRatio = totalSalesRatioSum / totalSalesRatioCount;
-      tdTotalSalesRatio.textContent = avgSalesRatio.toFixed(1) + '%';
+      const avgSalesRatioText = formatRatioText(avgSalesRatio);
+      tdTotalSalesRatio.textContent = avgSalesRatioText;
       tdTotalSalesRatio.className = 'text-right font-bold ' + (avgSalesRatio >= 100 ? 'text-diff-up' : 'text-diff-down');
       if (totalCurSales > 0 && totalBaseSales > 0) {
-        const cumRatio = ((totalCurSales / totalBaseSales) * 100).toFixed(1);
-        tdTotalSalesRatio.title = '比較日比％平均: ' + avgSalesRatio.toFixed(1) + '% / 累計比: ' + cumRatio + '% (' + totalSalesRatioCount + '日平均)';
+        const cumRatioText = formatRatioText((totalCurSales / totalBaseSales) * 100);
+        tdTotalSalesRatio.title = '比較日比％平均: ' + avgSalesRatioText + ' / 累計比: ' + cumRatioText + ' (' + totalSalesRatioCount + '日平均)';
       }
     } else {
       tdTotalSalesRatio.textContent = '-';
@@ -3241,11 +3248,12 @@
     const tdTotalCountRatio = document.createElement('td');
     if (totalCountRatioCount > 0) {
       const avgCountRatio = totalCountRatioSum / totalCountRatioCount;
-      tdTotalCountRatio.textContent = avgCountRatio.toFixed(1) + '%';
+      const avgCountRatioText = formatRatioText(avgCountRatio);
+      tdTotalCountRatio.textContent = avgCountRatioText;
       tdTotalCountRatio.className = 'text-right font-bold ' + (avgCountRatio >= 100 ? 'text-diff-up' : 'text-diff-down');
       if (totalCurCount > 0 && totalBaseCount > 0) {
-        const cumRatio = ((totalCurCount / totalBaseCount) * 100).toFixed(1);
-        tdTotalCountRatio.title = '比較日比％平均: ' + avgCountRatio.toFixed(1) + '% / 累計比: ' + cumRatio + '% (' + totalCountRatioCount + '日平均)';
+        const cumRatioText = formatRatioText((totalCurCount / totalBaseCount) * 100);
+        tdTotalCountRatio.title = '比較日比％平均: ' + avgCountRatioText + ' / 累計比: ' + cumRatioText + ' (' + totalCountRatioCount + '日平均)';
       }
     } else {
       tdTotalCountRatio.textContent = '-';
@@ -3293,11 +3301,12 @@
     const tdTotalPriceRatio = document.createElement('td');
     if (totalPriceRatioCount > 0) {
       const avgPriceRatio = totalPriceRatioSum / totalPriceRatioCount;
-      tdTotalPriceRatio.textContent = avgPriceRatio.toFixed(1) + '%';
+      const avgPriceRatioText = formatRatioText(avgPriceRatio);
+      tdTotalPriceRatio.textContent = avgPriceRatioText;
       tdTotalPriceRatio.className = 'text-right font-bold ' + (avgPriceRatio >= 100 ? 'text-diff-up' : 'text-diff-down');
       if (totalCurPrice > 0 && totalBasePrice > 0) {
-        const cumRatio = ((totalCurPrice / totalBasePrice) * 100).toFixed(1);
-        tdTotalPriceRatio.title = '比較日比％平均: ' + avgPriceRatio.toFixed(1) + '% / 累計比: ' + cumRatio + '% (' + totalPriceRatioCount + '日平均)';
+        const cumRatioText = formatRatioText((totalCurPrice / totalBasePrice) * 100);
+        tdTotalPriceRatio.title = '比較日比％平均: ' + avgPriceRatioText + ' / 累計比: ' + cumRatioText + ' (' + totalPriceRatioCount + '日平均)';
       }
     } else {
       tdTotalPriceRatio.textContent = '-';
@@ -3381,11 +3390,12 @@
       const tdSalesRatio = document.createElement('td');
       if (b.salesRatioCount > 0) {
         const avgRatio = b.salesRatioSum / b.salesRatioCount;
-        tdSalesRatio.textContent = avgRatio.toFixed(1) + '%';
+        const avgRatioText = formatRatioText(avgRatio);
+        tdSalesRatio.textContent = avgRatioText;
         tdSalesRatio.className = 'text-right ' + (avgRatio >= 100 ? 'text-diff-up' : 'text-diff-down');
         if (b.sumCurSales > 0 && b.sumBaseSales > 0) {
-          const cumRatio = ((b.sumCurSales / b.sumBaseSales) * 100).toFixed(1);
-          tdSalesRatio.title = '比較日比％平均: ' + avgRatio.toFixed(1) + '% / 累計比: ' + cumRatio + '% (' + b.salesRatioCount + '日分)';
+          const cumRatioText = formatRatioText((b.sumCurSales / b.sumBaseSales) * 100);
+          tdSalesRatio.title = '比較日比％平均: ' + avgRatioText + ' / 累計比: ' + cumRatioText + ' (' + b.salesRatioCount + '日分)';
         }
       } else {
         tdSalesRatio.textContent = '-';
@@ -3426,11 +3436,12 @@
       const tdCountRatio = document.createElement('td');
       if (b.countRatioCount > 0) {
         const avgCountRatio = b.countRatioSum / b.countRatioCount;
-        tdCountRatio.textContent = avgCountRatio.toFixed(1) + '%';
+        const avgCountRatioText = formatRatioText(avgCountRatio);
+        tdCountRatio.textContent = avgCountRatioText;
         tdCountRatio.className = 'text-right ' + (avgCountRatio >= 100 ? 'text-diff-up' : 'text-diff-down');
         if (b.sumCurCount > 0 && b.sumBaseCount > 0) {
-          const cumRatio = ((b.sumCurCount / b.sumBaseCount) * 100).toFixed(1);
-          tdCountRatio.title = '比較日比％平均: ' + avgCountRatio.toFixed(1) + '% / 累計比: ' + cumRatio + '% (' + b.countRatioCount + '日分)';
+          const cumRatioText = formatRatioText((b.sumCurCount / b.sumBaseCount) * 100);
+          tdCountRatio.title = '比較日比％平均: ' + avgCountRatioText + ' / 累計比: ' + cumRatioText + ' (' + b.countRatioCount + '日分)';
         }
       } else {
         tdCountRatio.textContent = '-';
@@ -3478,11 +3489,12 @@
       const tdPriceRatio = document.createElement('td');
       if (b.priceRatioCount > 0) {
         const avgPriceRatio = b.priceRatioSum / b.priceRatioCount;
-        tdPriceRatio.textContent = avgPriceRatio.toFixed(1) + '%';
+        const avgPriceRatioText = formatRatioText(avgPriceRatio);
+        tdPriceRatio.textContent = avgPriceRatioText;
         tdPriceRatio.className = 'text-right ' + (avgPriceRatio >= 100 ? 'text-diff-up' : 'text-diff-down');
         if (b.sumCurPrice > 0 && b.sumBasePrice > 0) {
-          const cumRatio = ((b.sumCurPrice / b.sumBasePrice) * 100).toFixed(1);
-          tdPriceRatio.title = '比較日比％平均: ' + avgPriceRatio.toFixed(1) + '% / 累計比: ' + cumRatio + '% (' + b.priceRatioCount + '日分)';
+          const cumRatioText = formatRatioText((b.sumCurPrice / b.sumBasePrice) * 100);
+          tdPriceRatio.title = '比較日比％平均: ' + avgPriceRatioText + ' / 累計比: ' + cumRatioText + ' (' + b.priceRatioCount + '日分)';
         }
       } else {
         tdPriceRatio.textContent = '-';
