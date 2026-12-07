@@ -17,10 +17,20 @@
     return;
   }
 
-  // 許容最大ファイルサイズ (20MB)
+  const MAX_FILE_SIZE_BYTES = 20 * 1024 * 1024;
+  const THEME_STORAGE_KEY = 'sales_graph_theme';
+  const ALLOWED_RESET_TARGETS = Object.freeze(['compare', 'base', 'both']);
+  const RESET_CONFIRM_LABELS = Object.freeze({
+    compare: '比較日データを一括削除',
+    base: '基準データを一括削除',
+    both: '両方のデータを一括削除'
+  });
+  const RESET_COMPLETE_MESSAGES = Object.freeze({
+    compare: '全店舗の「比較日データ（今期）」を一括削除しました。',
+    base: '全店舗の「基準データ（昨年）」を一括削除しました。',
+    both: '全店舗の「比較日データ」と「基準データ」を一括削除しました。'
+  });
 
-  // ==========================================================================
-  // ハイブリッド・ストレージマネージャー (IndexedDB + localStorage フォールバック)
   // ==========================================================================
   // ハイブリッド・ストレージマネージャー (IndexedDB + localStorage フォールバック)
   // 店舗プロファイルごとのデータ完全分離対応
@@ -187,74 +197,161 @@
       });
     }
 
-    function clearAllStoresData() {
-      // 1. IndexedDB内の全キーを走査し、PROFILES_KEY以外のすべての売上データを完全削除
+    const ALLOWED_PROFILE_STATE_KEYS = Object.freeze([
+      'cacheVersion',
+      'baseDataSet',
+      'baseFileName',
+      'basePeriodInfo',
+      'baseStoreName',
+      'compareDataSet',
+      'compareFileName',
+      'comparePeriodInfo',
+      'compareStoreName',
+      'comparisonMode',
+      'savedAt'
+    ]);
+
+    function buildSlotClearedProfileState(rawRecord, target) {
+      if (!rawRecord || typeof rawRecord !== 'object' || Array.isArray(rawRecord)) {
+        return null;
+      }
+      const clean = {};
+      ALLOWED_PROFILE_STATE_KEYS.forEach(function (key) {
+        if (Object.hasOwn(rawRecord, key)) {
+          clean[key] = rawRecord[key];
+        }
+      });
+
+      if (target === 'compare') {
+        clean.compareDataSet = null;
+        clean.compareFileName = '';
+        clean.comparePeriodInfo = null;
+        clean.compareStoreName = '';
+      } else if (target === 'base') {
+        clean.baseDataSet = null;
+        clean.baseFileName = '';
+        clean.basePeriodInfo = null;
+        clean.baseStoreName = '';
+      }
+
+      const hasBase = Array.isArray(clean.baseDataSet) && clean.baseDataSet.length > 0;
+      const hasCompare = Array.isArray(clean.compareDataSet) && clean.compareDataSet.length > 0;
+      if (!hasBase && !hasCompare) {
+        return null;
+      }
+
+      clean.savedAt = Date.now();
+      return clean;
+    }
+
+    function clearStoresDataByTarget(target) {
+      if (!ALLOWED_RESET_TARGETS.includes(target)) {
+        return Promise.reject(new Error('不正な削除対象が指定されました。'));
+      }
+
+      // 1. IndexedDB内の全キーを走査し、PROFILES_KEY以外の対象スロットデータを消去
       const dbPromise = openDB().then(function (db) {
-        return new Promise(function (resolve) {
+        return new Promise(function (resolve, reject) {
           try {
             const tx = db.transaction(STORE_NAME, 'readwrite');
             const store = tx.objectStore(STORE_NAME);
 
-            // getAllKeys が利用可能な場合は一括キー取得して削除
-            if (typeof store.getAllKeys === 'function') {
-              const req = store.getAllKeys();
-              req.onsuccess = function () {
-                const keys = req.result || [];
-                keys.forEach(function (k) {
-                  // PROFILES_KEY（店舗名リスト）のみ保護し、それ以外の全売上キャッシュ・データを完全消去
-                  if (k !== PROFILES_KEY) {
-                    store.delete(k);
+            if (target === 'both') {
+              if (typeof store.getAllKeys === 'function') {
+                const req = store.getAllKeys();
+                req.onsuccess = function () {
+                  const keys = req.result || [];
+                  keys.forEach(function (k) {
+                    if (k !== PROFILES_KEY) {
+                      store.delete(k);
+                    }
+                  });
+                };
+              } else if (typeof store.openCursor === 'function') {
+                const cursorReq = store.openCursor();
+                cursorReq.onsuccess = function (e) {
+                  const cursor = e.target.result;
+                  if (cursor) {
+                    if (cursor.key !== PROFILES_KEY) {
+                      cursor.delete();
+                    }
+                    cursor.continue();
                   }
-                });
-              };
+                };
+              }
             } else if (typeof store.openCursor === 'function') {
               const cursorReq = store.openCursor();
               cursorReq.onsuccess = function (e) {
                 const cursor = e.target.result;
-                if (cursor) {
-                  if (cursor.key !== PROFILES_KEY) {
+                if (!cursor) return;
+                if (cursor.key !== PROFILES_KEY) {
+                  const updated = buildSlotClearedProfileState(cursor.value, target);
+                  if (updated) {
+                    cursor.update(updated);
+                  } else {
                     cursor.delete();
                   }
-                  cursor.continue();
                 }
+                cursor.continue();
               };
             }
 
             tx.oncomplete = function () { resolve(); };
             tx.onerror = function (e) {
               console.warn('[AppStorage] IndexedDB clear tx error:', e);
-              resolve();
+              reject(e.target.error || new Error('IndexedDB clear transaction failed'));
             };
-            tx.onabort = function () { resolve(); };
+            tx.onabort = function () {
+              reject(new Error('IndexedDB clear transaction aborted'));
+            };
           } catch (ex) {
-            console.warn('[AppStorage] clearAllStoresData tx failed:', ex);
-            resolve();
+            reject(ex);
           }
         });
       }).catch(function (err) {
-        console.warn('[AppStorage] openDB failed during clearAllStoresData:', err);
+        console.warn('[AppStorage] clearStoresDataByTarget IndexedDB operation failed:', err);
       });
 
-      // 2. localStorage 内のフォールバック・キャッシュも走査して完全消去
+      // 2. localStorage 内のフォールバック・キャッシュも走査して同期更新・消去
       try {
         if (typeof window !== 'undefined' && window.localStorage) {
-          const keysToRemove = [];
+          const keysToProcess = [];
           for (let i = 0; i < localStorage.length; i++) {
             const k = localStorage.key(i);
-            // sg_profiles 以外で sg_ で始まるすべての売上・状態キー（テーマ設定を除く）を確実に削除
             if (k && k !== 'sg_' + PROFILES_KEY && k !== THEME_STORAGE_KEY) {
               if (k.indexOf('sg_app_state') === 0 || k === 'sg_app_state' || k.indexOf('sg_') === 0) {
-                keysToRemove.push(k);
+                keysToProcess.push(k);
               }
             }
           }
-          keysToRemove.forEach(function (k) { localStorage.removeItem(k); });
+          keysToProcess.forEach(function (k) {
+            if (target === 'both') {
+              localStorage.removeItem(k);
+              return;
+            }
+            try {
+              const raw = localStorage.getItem(k);
+              const parsed = raw ? JSON.parse(raw) : null;
+              const updated = buildSlotClearedProfileState(parsed, target);
+              if (updated) {
+                localStorage.setItem(k, JSON.stringify(updated));
+              } else {
+                localStorage.removeItem(k);
+              }
+            } catch (_parseErr) {
+              localStorage.removeItem(k);
+            }
+          });
         }
       } catch (e) {
         console.warn('[AppStorage] clear localStorage failed:', e);
       }
 
       return dbPromise;
+    }
+
+    function clearAllStoresData() {
+      return clearStoresDataByTarget('both');
     }
 
     return {
@@ -269,14 +366,12 @@
       saveProfileState: saveProfileState,
       deleteProfile: deleteProfile,
       clearProfileState: clearProfileState,
+      clearStoresDataByTarget: clearStoresDataByTarget,
       clearAllStoresData: clearAllStoresData
     };
   })();
 
-  const MAX_FILE_SIZE_BYTES = 20 * 1024 * 1024;
-
   // アプリケーション状態
-  const THEME_STORAGE_KEY = 'sales_graph_theme';
   let currentTheme = 'dark';
   let comparisonMode = 'date';  // 'date' (同日対比) | 'weekday' (同曜日対比)
   let currentViewMode = 'single'; // 'single' (個別店舗) | 'kanban' (全店同時比較)
@@ -294,6 +389,8 @@
   let profileDialogMode = 'add'; // 'add' | 'rename'
   let pendingBulkSavePromise = null;
   let isSwitchingStore = false;
+  let isResettingData = false;
+  const loadSequence = { base: 0, compare: 0 };
 
   function isAllStoreLabel(name) {
     if (!name || typeof name !== 'string') return false;
@@ -794,13 +891,7 @@
     if (btnConfirmDelete) btnConfirmDelete.addEventListener('click', executeDeleteProfile);
 
     // 全店舗データ一括削除確認モーダルイベント
-    const btnCloseReset = document.getElementById('btn-close-reset-dialog');
-    const btnCancelReset = document.getElementById('btn-cancel-reset-dialog');
-    const btnConfirmReset = document.getElementById('btn-confirm-reset-dialog');
-
-    if (btnCloseReset) btnCloseReset.addEventListener('click', closeResetConfirmDialog);
-    if (btnCancelReset) btnCancelReset.addEventListener('click', closeResetConfirmDialog);
-    if (btnConfirmReset) btnConfirmReset.addEventListener('click', executeResetAllStoresData);
+    setupResetDialogEvents();
 
     // URLハッシュの手動変更・別タブ同期
     window.addEventListener('hashchange', function () {
@@ -1032,18 +1123,89 @@
     showStatusMessage('店舗プロファイル「' + targetName + '」を削除しました。', 'info');
   }
 
+  function getSelectedResetTarget() {
+    const dialog = document.getElementById('reset-confirm-dialog');
+    if (!dialog) return null;
+    const checked = dialog.querySelector('input[name="reset-target-option"]:checked');
+    if (!checked || typeof checked.value !== 'string') return null;
+    return ALLOWED_RESET_TARGETS.includes(checked.value) ? checked.value : null;
+  }
+
+  function syncResetDialogSelectionUI() {
+    const dialog = document.getElementById('reset-confirm-dialog');
+    if (!dialog) return;
+    const target = getSelectedResetTarget();
+    dialog.querySelectorAll('.reset-option-card').forEach(function (card) {
+      const radio = card.querySelector('input[name="reset-target-option"]');
+      card.classList.toggle('is-selected', Boolean(radio && radio.checked));
+    });
+    const confirmBtn = document.getElementById('btn-confirm-reset-dialog');
+    if (confirmBtn && target && Object.hasOwn(RESET_CONFIRM_LABELS, target)) {
+      confirmBtn.textContent = RESET_CONFIRM_LABELS[target];
+    }
+  }
+
+  function setupResetDialogEvents() {
+    const btnCloseReset = document.getElementById('btn-close-reset-dialog');
+    const btnCancelReset = document.getElementById('btn-cancel-reset-dialog');
+    const btnConfirmReset = document.getElementById('btn-confirm-reset-dialog');
+    const dialog = document.getElementById('reset-confirm-dialog');
+
+    if (btnCloseReset) {
+      btnCloseReset.addEventListener('click', function () {
+        if (!isResettingData) closeResetConfirmDialog();
+      });
+    }
+    if (btnCancelReset) {
+      btnCancelReset.addEventListener('click', function () {
+        if (!isResettingData) closeResetConfirmDialog();
+      });
+    }
+    if (btnConfirmReset) {
+      btnConfirmReset.addEventListener('click', executeResetStoresData);
+    }
+    if (dialog) {
+      dialog.querySelectorAll('input[name="reset-target-option"]').forEach(function (radio) {
+        radio.addEventListener('change', syncResetDialogSelectionUI);
+      });
+      dialog.addEventListener('click', function (e) {
+        if (e.target === dialog && !isResettingData) {
+          closeResetConfirmDialog();
+        }
+      });
+      dialog.addEventListener('cancel', function (e) {
+        if (isResettingData) {
+          e.preventDefault();
+        }
+      });
+    }
+  }
+
   /**
    * 全店舗データ一括削除確認ダイアログを開く
    */
   function openResetConfirmDialog() {
+    if (isResettingData) return;
     const dialog = document.getElementById('reset-confirm-dialog');
+    const cancelBtn = document.getElementById('btn-cancel-reset-dialog');
     if (!dialog) return;
+
+    // 基準データ単体表示中のみ「基準データ」を初期選択、それ以外は「比較日データ」を初期選択
+    const hasCompare = Boolean(compareDataSet && compareDataSet.length > 0);
+    const hasBase = Boolean(baseDataSet && baseDataSet.length > 0);
+    const defaultTarget = (!hasCompare && hasBase) ? 'base' : 'compare';
+    const defaultRadio = document.getElementById('radio-reset-' + defaultTarget);
+    if (defaultRadio) {
+      defaultRadio.checked = true;
+    }
+    syncResetDialogSelectionUI();
 
     if (typeof dialog.showModal === 'function') {
       dialog.showModal();
     } else {
       dialog.setAttribute('open', '');
     }
+    if (cancelBtn) cancelBtn.focus();
   }
 
   /**
@@ -1061,47 +1223,127 @@
   }
 
   /**
-   * 全店舗の売上実績データを一括削除する実行処理
+   * 選択された対象（比較日データ / 基準データ / 両方）に応じて全店舗のスロットデータを一括削除
    * - 登録済み店舗名プロファイル（全店＋ユーザー登録店舗）は保持
-   * - 全店舗の保存データ（IndexedDB/localStorage）を一括クリア
-   * - メモリ上のデータセットを初期化し、即座にUIへ反映
+   * - 全店舗の保存データ（IndexedDB/localStorage）から対象スロットを一括消去
+   * - メモリ上のデータセット・マルチシートキャッシュ・読込世代IDを更新し、即座にUIへ反映
    */
-  async function executeResetAllStoresData() {
-    try {
-      // 1. 全店舗の保存データを一括削除 (店舗一覧 profiles は保持)
-      await AppStorage.clearAllStoresData();
+  async function executeResetStoresData() {
+    if (isResettingData) return;
+    const target = getSelectedResetTarget();
+    if (!target) {
+      showStatusMessage('削除対象が正しく選択されていません。', 'error');
+      return;
+    }
 
-      // 2. メモリ上のデータセット・ファイル名・全店キャッシュを初期化
-      baseDataSet = null;
-      compareDataSet = null;
-      baseFileName = '';
-      compareFileName = '';
-      baseAllStores = null;
-      compareAllStores = null;
+    isResettingData = true;
+    const confirmBtn = document.getElementById('btn-confirm-reset-dialog');
+    const cancelBtn = document.getElementById('btn-cancel-reset-dialog');
+    const closeBtn = document.getElementById('btn-close-reset-dialog');
+    if (confirmBtn) confirmBtn.disabled = true;
+    if (cancelBtn) cancelBtn.disabled = true;
+    if (closeBtn) closeBtn.disabled = true;
+
+    try {
+      if (pendingBulkSavePromise) {
+        try {
+          await pendingBulkSavePromise;
+        } catch (_e) { }
+        pendingBulkSavePromise = null;
+      }
+
+      // 1. 全店舗の保存データから対象スロットを一括消去 (店舗一覧 profiles は保持)
+      await AppStorage.clearStoresDataByTarget(target);
+
+      const clearCompare = target === 'compare' || target === 'both';
+      const clearBase = target === 'base' || target === 'both';
+
+      // 2. メモリ上のデータセット・ファイル名・全店マルチシートキャッシュ・世代IDを更新
+      if (clearCompare) {
+        loadSequence.compare++;
+        compareDataSet = null;
+        compareFileName = '';
+        compareAllStores = null;
+        const inputCompare = document.getElementById('file-input-compare');
+        if (inputCompare) inputCompare.value = '';
+        updateFilePill('file-name-compare', null, '', '');
+      }
+
+      if (clearBase) {
+        loadSequence.base++;
+        baseDataSet = null;
+        baseFileName = '';
+        baseAllStores = null;
+        const inputBase = document.getElementById('file-input-base');
+        if (inputBase) inputBase.value = '';
+        updateFilePill('file-name-base', null, '', '');
+      }
 
       // 3. カンバン用チャートの破棄
       if (global.SalesChart && typeof global.SalesChart.destroyKanbanCharts === 'function') {
         global.SalesChart.destroyKanbanCharts();
       }
-      if (global.SalesChart && typeof global.SalesChart.destroy === 'function') {
-        global.SalesChart.destroy();
+
+      const hasRemainingCurrent = Boolean(
+        (compareDataSet && compareDataSet.length > 0) ||
+        (baseDataSet && baseDataSet.length > 0)
+      );
+
+      // 4. ダッシュボードUIの同期更新
+      if (!hasRemainingCurrent) {
+        if (global.SalesChart && typeof global.SalesChart.destroy === 'function') {
+          global.SalesChart.destroy();
+        }
+        clearDashboardUI();
+      } else if (currentViewMode === 'kanban') {
+        if (global.SalesChart && typeof global.SalesChart.destroy === 'function') {
+          global.SalesChart.destroy();
+        }
+        ensureWeekdayData(baseDataSet, baseFileName);
+        ensureWeekdayData(compareDataSet, compareFileName);
+        updateFilePill('file-name-base', baseDataSet, baseFileName, '基準(昨年)');
+        updateFilePill('file-name-compare', compareDataSet, compareFileName, '比較(今期)');
+        const primaryData = (compareDataSet && compareDataSet.length > 0) ? compareDataSet : baseDataSet;
+        if (primaryData && global.SalesChart && typeof global.SalesChart.buildComparisonPairs === 'function') {
+          const pairs = global.SalesChart.buildComparisonPairs(primaryData, null, comparisonMode);
+          updateKpiCards(pairs, primaryData, null, comparisonMode);
+        }
+      } else {
+        updateDashboardView();
       }
 
-      // 4. ダッシュボードUIの初期化（バッジ・入力欄・テーブル・KPIすべて）
-      clearDashboardUI();
-
-      // 5. カンバンビューも確実に最新のゼロ状態で同期再描画
-      await renderKanbanView();
+      // 5. カンバンビューの同期再描画（シングル表示中はグリッド・バッジを初期化）
+      if (currentViewMode === 'kanban') {
+        await renderKanbanView();
+      } else {
+        const kanbanGrid = document.getElementById('kanban-grid');
+        if (kanbanGrid) {
+          while (kanbanGrid.firstChild) {
+            kanbanGrid.removeChild(kanbanGrid.firstChild);
+          }
+        }
+        const kanbanBadge = document.getElementById('kanban-store-count-badge');
+        if (kanbanBadge) {
+          kanbanBadge.textContent = 'データ連携: 0店舗';
+          kanbanBadge.classList.add('hidden');
+        }
+      }
 
       // 6. ダイアログを閉じる
       closeResetConfirmDialog();
 
       // 7. ユーザーへの通知
-      showStatusMessage('全店舗の売上データを一括削除しました。', 'info');
+      showStatusMessage(RESET_COMPLETE_MESSAGES[target], 'info');
     } catch (err) {
-      console.error('[executeResetAllStoresData] 一括削除エラー:', err);
+      console.error('[executeResetStoresData] 一括削除エラー:', err);
       closeResetConfirmDialog();
-      showStatusMessage('全店舗データの一括削除中にエラーが発生しました。', 'error');
+      showStatusMessage('データの一括削除中にエラーが発生しました。', 'error');
+    } finally {
+      isResettingData = false;
+      if (confirmBtn) confirmBtn.disabled = false;
+      if (cancelBtn) cancelBtn.disabled = false;
+      if (closeBtn) closeBtn.disabled = false;
+      syncResetDialogSelectionUI();
     }
   }
 
@@ -1292,14 +1534,18 @@
       return;
     }
 
+    const slotKey = targetSlot === 'base' ? 'base' : 'compare';
+    const currentSeq = ++loadSequence[slotKey];
     const slotLabel = targetSlot === 'base' ? '基準データ' : '比較日データ';
     showStatusMessage(slotLabel + 'を解析中: ' + fileName + ' ...', 'info');
 
     const reader = new FileReader();
     reader.onerror = function () {
+      if (currentSeq !== loadSequence[slotKey]) return;
       showStatusMessage('ファイルの読み込み中にI/Oエラーが発生しました。破損またはアクセス権限を確認してください。', 'error');
     };
     reader.onload = function (e) {
+      if (currentSeq !== loadSequence[slotKey]) return;
       try {
         const buffer = e.target.result;
         const allStoresParsed = global.SalesParser.parseAllStoreSheets(buffer, fileName, storeProfiles, currentProfile);
@@ -1461,10 +1707,6 @@
       } catch (err) {
         showStatusMessage('解析エラー: ' + err.message, 'error');
       }
-    };
-
-    reader.onerror = function () {
-      showStatusMessage('ファイルの読み込み中にエラーが発生しました。', 'error');
     };
 
     reader.readAsArrayBuffer(file);
