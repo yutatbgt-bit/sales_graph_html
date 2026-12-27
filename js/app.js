@@ -637,28 +637,67 @@
       handleFileSelected(file, 'compare');
     });
 
-    // PNG保存ボタン
+    // PNG保存ボタン（A4印刷用 白背景2枚連続出力: 1枚目=カード＋グラフ[A4横], 2枚目=全列推移表[A4縦]）
+    let isExportingPng = false;
     const btnExportPng = document.getElementById('btn-export-png');
     if (btnExportPng) {
-      btnExportPng.addEventListener('click', function () {
+      btnExportPng.addEventListener('click', async function () {
+        if (isExportingPng) return;
         if (!compareDataSet && !baseDataSet) {
-          showStatusMessage('エクスポートするデータがありません。Excelファイルをアップロードしてください。', 'error');
+          showStatusMessage('エクスポートするデータがありません。ExcelまたはCSVファイルをアップロードしてください。', 'error');
+          return;
+        }
+        if (!global.SalesExporter || typeof global.SalesExporter.exportA4ReportPages !== 'function') {
+          showStatusMessage('PNG出力モジュールが読み込まれていません。', 'error');
           return;
         }
 
-        let prefix = 'sales_comparison';
+        ensureWeekdayData(baseDataSet, baseFileName);
+        ensureWeekdayData(compareDataSet, compareFileName);
+
+        const hasCompare = !!(compareDataSet && compareDataSet.length > 0);
+        const hasBase = !!(baseDataSet && baseDataSet.length > 0);
+        const primaryData = hasCompare ? compareDataSet : baseDataSet;
+        const secondaryData = hasCompare ? baseDataSet : null;
+        const pairs = global.SalesChart.buildComparisonPairs(primaryData, secondaryData, comparisonMode);
+        const periods = getAccuratePeriodLabels(pairs, hasCompare ? compareDataSet : null, hasBase ? baseDataSet : null, comparisonMode);
+
+        let prefix = '売上推移';
         if (compareFileName) {
           prefix = sanitizeFileBase(compareFileName);
         } else if (baseFileName) {
           prefix = sanitizeFileBase(baseFileName);
         }
-        const exportName = prefix + '_chart.png';
+        const safeStore = sanitizeFileBase(currentProfile || '全店');
+        const exportBaseName = (prefix + '_' + safeStore).slice(0, 80);
 
+        const titleEl = document.getElementById('chart-main-title');
+        const chartTitleText = (titleEl && titleEl.textContent) ? titleEl.textContent : '日別 売上実績・客数・客単価推移';
+
+        isExportingPng = true;
+        btnExportPng.disabled = true;
         try {
-          global.SalesChart.exportImage(exportName);
-          showStatusMessage('高解像度グラフ画像をダウンロードしました。', 'success');
+          const result = await global.SalesExporter.exportA4ReportPages({
+            baseFileName: exportBaseName,
+            currentProfile: currentProfile,
+            compareDataSet: compareDataSet,
+            baseDataSet: baseDataSet,
+            comparisonMode: comparisonMode,
+            tableTab: currentTableTab,
+            pairs: pairs,
+            curPeriodText: periods.curText,
+            basePeriodText: periods.baseText,
+            chartTitle: chartTitleText
+          });
+          showStatusMessage(
+            'A4印刷用PNG 2枚を保存しました: ' + result.chartFileName + ' ／ ' + result.tableFileName,
+            'success'
+          );
         } catch (err) {
-          showStatusMessage('画像の保存に失敗しました: ' + err.message, 'error');
+          showStatusMessage('画像の保存に失敗しました: ' + (err && err.message ? err.message : '不明なエラー'), 'error');
+        } finally {
+          isExportingPng = false;
+          btnExportPng.disabled = false;
         }
       });
     }

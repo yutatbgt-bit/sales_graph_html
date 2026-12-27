@@ -723,6 +723,339 @@
   }
 
   /**
+   * A4印刷用PNG合成向けに、指定サイズのオフスクリーンCanvasへ白背景・ライト高コントラスト配色で
+   * 3軸グラフを同期描画し、スナップショットCanvasを返す（画面上のチャート状態は変更しない）。
+   * @param {number} width
+   * @param {number} height
+   * @param {Array|null} currentData 今期データ
+   * @param {Array|null} baseData 昨年データ
+   * @param {'date'|'weekday'} comparisonMode 対比方式
+   * @returns {HTMLCanvasElement}
+   */
+  function renderMainForExport(width, height, currentData, baseData, comparisonMode) {
+    const safeW = Math.max(300, Math.min(4096, Math.round(Number(width) || 2680)));
+    const safeH = Math.max(200, Math.min(4096, Math.round(Number(height) || 1350)));
+
+    const hasCurrent = Array.isArray(currentData) && currentData.length > 0;
+    const hasBase = Array.isArray(baseData) && baseData.length > 0;
+    if (!hasCurrent && !hasBase) {
+      throw new Error('描画対象のデータが存在しません。');
+    }
+
+    const mode = comparisonMode === 'weekday' ? 'weekday' : 'date';
+    const pairs = buildComparisonPairs(currentData, baseData, mode);
+    const hasTwoLineX = mode === 'weekday' && pairs.some(function (p) { return Boolean(p.baseItem); });
+    const labels = pairs.map(function (p) {
+      if (mode === 'weekday' && p.baseItem) {
+        const compactBase = String(p.baseLabel || '').replace(/日\(/, '(');
+        return [p.curLabel, '昨:' + compactBase];
+      }
+      return p.curLabel;
+    });
+
+    const scaleFactor = Math.max(1.2, Math.min(2.4, safeW / 1360));
+
+    // 印刷向け高コントラストライトパレット
+    const colorSalesCur = '#0284c7';
+    const colorSalesCurBg = 'rgba(2, 132, 199, 0.72)';
+    const colorCountCur = '#059669';
+    const colorPriceCur = '#b45309';
+
+    const colorSalesBase = 'rgba(71, 85, 105, 0.80)';
+    const colorSalesBaseBg = 'rgba(100, 116, 139, 0.28)';
+    const colorCountBase = 'rgba(5, 150, 105, 0.62)';
+    const colorPriceBase = 'rgba(180, 83, 9, 0.62)';
+
+    const pointBorderColor = '#ffffff';
+    const gridColor = 'rgba(15, 23, 42, 0.09)';
+    const tickTextColor = '#334155';
+
+    const datasets = [];
+
+    if (hasBase) {
+      const baseSales = pairs.map(function (p) {
+        return p.baseItem ? Math.round(p.baseItem['売上'] / 1000) : (hasCurrent ? 0 : null);
+      });
+      const baseLabelName = mode === 'weekday' ? '昨年同曜日 売上 (千円)' : '昨年 売上 (千円)';
+      datasets.push({
+        type: 'bar',
+        label: hasCurrent ? baseLabelName : '売上 (千円)',
+        data: baseSales,
+        backgroundColor: colorSalesBaseBg,
+        borderColor: colorSalesBase,
+        borderWidth: Math.max(1.5, Math.round(1.6 * (scaleFactor / 1.6))),
+        borderRadius: Math.round(3 * scaleFactor),
+        yAxisID: 'ySales',
+        datasetKey: 'base-sales',
+        metricType: 'sales',
+        hidden: !datasetVisibility['base-sales'],
+        order: 4,
+        barPercentage: hasCurrent ? 0.86 : 0.66,
+        categoryPercentage: 0.80
+      });
+    }
+
+    if (hasCurrent) {
+      const curSales = pairs.map(function (p) {
+        return p.curItem ? Math.round(p.curItem['売上'] / 1000) : 0;
+      });
+      datasets.push({
+        type: 'bar',
+        label: hasBase ? '今期 売上 (千円)' : '売上 (千円)',
+        data: curSales,
+        backgroundColor: colorSalesCurBg,
+        borderColor: colorSalesCur,
+        borderWidth: Math.max(2, Math.round(2.2 * (scaleFactor / 1.6))),
+        borderRadius: Math.round(4 * scaleFactor),
+        yAxisID: 'ySales',
+        datasetKey: 'cur-sales',
+        metricType: 'sales',
+        hidden: !datasetVisibility['cur-sales'],
+        order: 3,
+        barPercentage: hasBase ? 0.86 : 0.66,
+        categoryPercentage: 0.80
+      });
+    }
+
+    if (hasBase) {
+      const baseCounts = pairs.map(function (p) {
+        return p.baseItem ? p.baseItem['客数'] : null;
+      });
+      const baseLabelName = mode === 'weekday' ? '昨年同曜日 客数 (人)' : '昨年 客数 (人)';
+      datasets.push({
+        type: 'line',
+        label: hasCurrent ? baseLabelName : '客数 (人)',
+        data: baseCounts,
+        borderColor: colorCountBase,
+        backgroundColor: colorCountBase,
+        borderWidth: 2.8,
+        borderDash: [9, 7],
+        pointRadius: 4.5,
+        pointBackgroundColor: colorCountBase,
+        pointBorderColor: pointBorderColor,
+        pointBorderWidth: 2,
+        yAxisID: 'yCount',
+        datasetKey: 'base-customers',
+        metricType: 'customers',
+        hidden: !datasetVisibility['base-customers'],
+        order: 5,
+        tension: 0.15,
+        spanGaps: true
+      });
+    }
+
+    if (hasCurrent) {
+      const curCounts = pairs.map(function (p) {
+        return p.curItem ? p.curItem['客数'] : null;
+      });
+      datasets.push({
+        type: 'line',
+        label: hasBase ? '今期 客数 (人)' : '客数 (人)',
+        data: curCounts,
+        borderColor: colorCountCur,
+        backgroundColor: colorCountCur,
+        borderWidth: 4.8,
+        pointRadius: 7.5,
+        pointBackgroundColor: colorCountCur,
+        pointBorderColor: pointBorderColor,
+        pointBorderWidth: 3,
+        yAxisID: 'yCount',
+        datasetKey: 'cur-customers',
+        metricType: 'customers',
+        hidden: !datasetVisibility['cur-customers'],
+        order: 2,
+        tension: 0.15,
+        spanGaps: true
+      });
+    }
+
+    if (hasBase) {
+      const basePrices = pairs.map(function (p) {
+        return p.baseItem ? p.baseItem['客単価'] : null;
+      });
+      const baseLabelName = mode === 'weekday' ? '昨年同曜日 客単価 (円)' : '昨年 客単価 (円)';
+      datasets.push({
+        type: 'line',
+        label: hasCurrent ? baseLabelName : '客単価 (円)',
+        data: basePrices,
+        borderColor: colorPriceBase,
+        backgroundColor: colorPriceBase,
+        borderWidth: 2.8,
+        borderDash: [7, 7],
+        pointStyle: 'rectRot',
+        pointRadius: 5.2,
+        pointBackgroundColor: colorPriceBase,
+        pointBorderColor: pointBorderColor,
+        pointBorderWidth: 2,
+        yAxisID: 'yPrice',
+        datasetKey: 'base-price',
+        metricType: 'price',
+        hidden: !datasetVisibility['base-price'],
+        order: 6,
+        tension: 0.15,
+        spanGaps: true
+      });
+    }
+
+    if (hasCurrent) {
+      const curPrices = pairs.map(function (p) {
+        return p.curItem ? p.curItem['客単価'] : null;
+      });
+      datasets.push({
+        type: 'line',
+        label: hasBase ? '今期 客単価 (円)' : '客単価 (円)',
+        data: curPrices,
+        borderColor: colorPriceCur,
+        backgroundColor: colorPriceCur,
+        borderWidth: 4.8,
+        pointStyle: 'rectRot',
+        pointRadius: 8.5,
+        pointBackgroundColor: colorPriceCur,
+        pointBorderColor: pointBorderColor,
+        pointBorderWidth: 3,
+        yAxisID: 'yPrice',
+        datasetKey: 'cur-price',
+        metricType: 'price',
+        hidden: !datasetVisibility['cur-price'],
+        order: 1,
+        tension: 0.15,
+        spanGaps: true
+      });
+    }
+
+    const hasVisibleSales = datasets.some(function (d) { return d.metricType === 'sales' && !d.hidden; });
+    const hasVisibleCustomers = datasets.some(function (d) { return d.metricType === 'customers' && !d.hidden; });
+    const hasVisiblePrice = datasets.some(function (d) { return d.metricType === 'price' && !d.hidden; });
+
+    const yTickSize = Math.round(11 * scaleFactor);
+    const xTickSize = hasTwoLineX ? Math.round(6.6 * scaleFactor) : Math.round(7.8 * scaleFactor);
+    const axisTitleSize = Math.round(12 * scaleFactor);
+
+    const offCanvas = document.createElement('canvas');
+    offCanvas.width = safeW;
+    offCanvas.height = safeH;
+
+    const snapshotCanvas = document.createElement('canvas');
+    snapshotCanvas.width = safeW;
+    snapshotCanvas.height = safeH;
+
+    let tempChart = null;
+    try {
+      tempChart = new global.Chart(offCanvas, {
+        type: 'bar',
+        data: {
+          labels: labels,
+          datasets: datasets
+        },
+        options: {
+          responsive: false,
+          maintainAspectRatio: false,
+          devicePixelRatio: 1,
+          animation: false,
+          events: [],
+          layout: { padding: { top: 16, bottom: 4, left: 6, right: 6 } },
+          plugins: {
+            title: { display: false },
+            legend: { display: false },
+            tooltip: { enabled: false }
+          },
+          scales: {
+            x: {
+              grid: { display: false },
+              ticks: {
+                autoSkip: false,
+                maxRotation: hasTwoLineX ? 0 : 0,
+                minRotation: 0,
+                font: { size: xTickSize, weight: '600', family: "'Outfit', 'Inter', sans-serif" },
+                color: tickTextColor
+              },
+              title: {
+                display: true,
+                text: '日付 (日)',
+                font: { size: axisTitleSize, weight: '700' },
+                color: '#475569'
+              }
+            },
+            ySales: {
+              type: 'linear',
+              position: 'left',
+              display: hasVisibleSales ? 'auto' : false,
+              beginAtZero: true,
+              title: {
+                display: true,
+                text: '売上 (千円)',
+                color: colorSalesCur,
+                font: { size: axisTitleSize, weight: '700' }
+              },
+              ticks: {
+                color: colorSalesCur,
+                font: { size: yTickSize, weight: '600', family: "'Outfit', sans-serif" },
+                callback: function (val) { return Number(val).toLocaleString(); }
+              },
+              grid: {
+                color: gridColor,
+                lineWidth: 1.4,
+                borderDash: [4, 4]
+              }
+            },
+            yCount: {
+              type: 'linear',
+              position: 'right',
+              display: hasVisibleCustomers ? 'auto' : false,
+              beginAtZero: true,
+              title: {
+                display: true,
+                text: '客数 (人)',
+                color: colorCountCur,
+                font: { size: axisTitleSize, weight: '700' }
+              },
+              ticks: {
+                color: colorCountCur,
+                font: { size: yTickSize, weight: '600', family: "'Outfit', sans-serif" },
+                callback: function (val) { return Number(val).toLocaleString(); }
+              },
+              grid: { drawOnChartArea: false }
+            },
+            yPrice: {
+              type: 'linear',
+              position: 'right',
+              display: hasVisiblePrice ? 'auto' : false,
+              beginAtZero: true,
+              title: {
+                display: true,
+                text: '客単価 (円)',
+                color: colorPriceCur,
+                font: { size: axisTitleSize, weight: '700' }
+              },
+              ticks: {
+                color: colorPriceCur,
+                font: { size: yTickSize, weight: '600', family: "'Outfit', sans-serif" },
+                callback: function (val) { return Number(val).toLocaleString(); }
+              },
+              grid: { drawOnChartArea: false }
+            }
+          }
+        }
+      });
+      tempChart.draw();
+      const snapCtx = snapshotCanvas.getContext('2d');
+      snapCtx.fillStyle = '#ffffff';
+      snapCtx.fillRect(0, 0, safeW, safeH);
+      snapCtx.drawImage(offCanvas, 0, 0);
+    } finally {
+      if (tempChart) {
+        try { tempChart.destroy(); } catch (e) {}
+      }
+    }
+
+    return snapshotCanvas;
+  }
+
+  function getVisibilityMap() {
+    return Object.assign({}, datasetVisibility);
+  }
+
+  /**
    * 現在のグラフをテーマに合わせた高解像度PNG画像としてダウンロードする
    * @param {string} fileName
    */
@@ -1156,6 +1489,8 @@
     renderKanbanChart: renderKanbanChart,
     destroyKanbanCharts: destroyKanbanCharts,
     exportImage: exportChartImage,
+    renderMainForExport: renderMainForExport,
+    getVisibilityMap: getVisibilityMap,
     destroy: destroyChart,
     buildComparisonPairs: buildComparisonPairs,
     toggleDataset: toggleDataset,
